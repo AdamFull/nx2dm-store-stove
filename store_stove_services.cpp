@@ -4,6 +4,7 @@
 #include "core/foundation/strings/format.h"
 
 #include <cwchar>
+#include <limits>
 #include <utility>
 
 namespace nxm::store_stove {
@@ -18,7 +19,10 @@ const nx::log::Category log_store_stove = nx::log::category("store_stove");
   for (const char c : text) {
     if (c < '0' || c > '9')
       return false;
-    value = value * 10 + (c - '0');
+    const i64 digit = c - '0';
+    if (value > (std::numeric_limits<i64>::max() - digit) / 10)
+      return false;
+    value = value * 10 + digit;
   }
   out = value;
   return true;
