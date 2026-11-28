@@ -98,7 +98,9 @@ StoveIap::~StoveIap() {
 }
 
 bool StoveIap::purchase(const nx::string_view product_id) {
-  if (!m_platform.iap_ready())
+  // A second order while the first's webview is open would be a second
+  // purchase, not a retry.
+  if (!m_platform.iap_ready() || m_purchase_pending)
     return false;
   int64_t numeric_id = 0;
   if (!parse_i64(product_id, numeric_id))
