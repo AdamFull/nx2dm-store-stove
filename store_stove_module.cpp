@@ -39,6 +39,7 @@ public:
     nxe::ModuleDescriptor out{};
     out.id = "store_stove";
     out.version = {1, 0, 0};
+    out.editing = nxe::ModuleEditing::Idle;
     out.provided_services = PROVIDED_SERVICES;
     // The vendored STOVE SDK ships Windows only.
     out.platforms = nxe::ModulePlatform::Windows;
