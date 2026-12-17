@@ -5,6 +5,7 @@
 #include "store/store_service.h"
 
 #include "core/foundation/containers/hash_map.h"
+#include "core/foundation/core/foundation.h"
 
 #include <GameSupportSDK.h>
 #include <IAPSDK.h>
@@ -36,6 +37,29 @@ namespace nxm::store_stove {
 /// before touching its SDK and degrades to a safe default when it's false -
 /// true whenever the process wasn't launched through the STOVE launcher,
 /// the same guard-path convention store_steam's tests already established.
+
+/// set_stat()'s writes, sent one at a time: ModifyStat's answer names no
+/// stat, so only the write at the front can be the one it answers.
+class StatWrites {
+public:
+  static constexpr usize MAX_QUEUED = 64;
+
+  struct Write {
+    nx::string id;
+    int32_t value = 0;
+  };
+
+  /// False when MAX_QUEUED writes already wait. The caller sends front()
+  /// when this one is the only write.
+  [[nodiscard]] bool push(nx::string_view id, int32_t value);
+  [[nodiscard]] const Write &front() const { return m_writes.front(); }
+  void pop();
+  [[nodiscard]] usize size() const noexcept { return m_writes.size(); }
+  [[nodiscard]] bool empty() const noexcept { return m_writes.empty(); }
+
+private:
+  nx::vector<Write> m_writes;
+};
 
 class StoveCore final : public store::StoreCore {
 public:
@@ -151,6 +175,7 @@ private:
       Stove::PCSDK::CallbackResult result,
       Stove::PCSDK::GameSupport::StovePCAchievement *achievements,
       uint32_t count);
+  void send_stat_write();
   static void __cdecl on_modify_stat_finished(
       Stove::PCSDK::CallbackResult result,
       Stove::PCSDK::GameSupport::StovePCModifyStatValue value);
@@ -162,12 +187,7 @@ private:
   nx::vector<nx::string> m_achievement_ids;
   nx::hash_map<nx::string, bool> m_unlocked;
   nx::hash_map<nx::string, f64> m_stats;
-  // set_stat()'s single in-flight target id - StovePCModifyStatValue's
-  // response carries no id of its own to key m_stats on, unlike
-  // StovePCStat's GetStatFullId() (see on_stat_finished), so the write path
-  // has to track it the same shared-slot way store_steam's own
-  // purchase_pending()/purchase_error() track one in-flight IAP call.
-  nx::string m_pending_stat_id;
+  StatWrites m_stat_writes;
 
   static StoveAchievements *s_instance;
 };

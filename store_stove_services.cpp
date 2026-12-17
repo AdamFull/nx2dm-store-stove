@@ -176,6 +176,15 @@ void __cdecl StoveIap::on_start_purchase_finished(
 
 // -- StoveAchievements --------------------------------------------------
 
+bool StatWrites::push(const nx::string_view id, const int32_t value) {
+  if (m_writes.size() >= MAX_QUEUED)
+    return false;
+  m_writes.push_back({nx::string(id), value});
+  return true;
+}
+
+void StatWrites::pop() { m_writes.erase(m_writes.begin()); }
+
 StoveAchievements *StoveAchievements::s_instance = nullptr;
 
 StoveAchievements::StoveAchievements(StovePlatform &platform) noexcept
@@ -198,12 +207,18 @@ bool StoveAchievements::is_unlocked(const nx::string_view id) const {
 bool StoveAchievements::set_stat(const nx::string_view id, const f64 value) {
   if (!m_platform.game_support_ready())
     return false;
-  const nx::vector<wchar_t> wide_id = wide_from_utf8(id);
-  m_pending_stat_id = nx::string(id);
-  Stove::PCSDK::GameSupport::GameSupport_ModifyStat(
-      wide_id.data(), static_cast<int32_t>(value),
-      &StoveAchievements::on_modify_stat_finished);
+  if (!m_stat_writes.push(id, static_cast<int32_t>(value)))
+    return false;
+  if (m_stat_writes.size() == 1)
+    send_stat_write();
   return true;
+}
+
+void StoveAchievements::send_stat_write() {
+  const StatWrites::Write &write = m_stat_writes.front();
+  const nx::vector<wchar_t> wide_id = wide_from_utf8(write.id);
+  Stove::PCSDK::GameSupport::GameSupport_ModifyStat(
+      wide_id.data(), write.value, &StoveAchievements::on_modify_stat_finished);
 }
 
 f64 StoveAchievements::stat(const nx::string_view id) const {
@@ -246,10 +261,15 @@ void __cdecl StoveAchievements::on_all_achievement_finished(
 void __cdecl StoveAchievements::on_modify_stat_finished(
     const Stove::PCSDK::CallbackResult result,
     const Stove::PCSDK::GameSupport::StovePCModifyStatValue value) {
-  if (s_instance == nullptr || !result.GetResult().IsSuccessful())
+  if (s_instance == nullptr || s_instance->m_stat_writes.empty())
     return;
-  s_instance->m_stats.insert_or_assign(s_instance->m_pending_stat_id,
-                                       static_cast<f64>(value.GetCurrentValue()));
+  StatWrites &writes = s_instance->m_stat_writes;
+  if (result.GetResult().IsSuccessful())
+    s_instance->m_stats.insert_or_assign(
+        writes.front().id, static_cast<f64>(value.GetCurrentValue()));
+  writes.pop();
+  if (!writes.empty())
+    s_instance->send_stat_write();
 }
 
 void __cdecl StoveAchievements::on_stat_finished(

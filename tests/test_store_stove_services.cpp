@@ -64,3 +64,23 @@ TEST_CASE(
   CHECK(achievements.achievement_ids().empty());
   CHECK(achievements.stat("enemies_killed") == 0.0);
 }
+
+TEST_CASE("store_stove services: stat writes answer in the order they were "
+          "sent, one at a time, and a full queue refuses") {
+  nxm::store_stove::StatWrites writes;
+  REQUIRE(writes.push("a", 1));
+  REQUIRE(writes.push("b", 2));
+  CHECK(writes.size() == 2);
+  CHECK(writes.front().id == "a");
+  CHECK(writes.front().value == 1);
+  writes.pop();
+  CHECK(writes.front().id == "b");
+  CHECK(writes.front().value == 2);
+  writes.pop();
+  CHECK(writes.empty());
+
+  for (usize i = 0; i < nxm::store_stove::StatWrites::MAX_QUEUED; ++i)
+    REQUIRE(writes.push("s", static_cast<int32_t>(i)));
+  CHECK_FALSE(writes.push("over", 0));
+  CHECK(writes.size() == nxm::store_stove::StatWrites::MAX_QUEUED);
+}
