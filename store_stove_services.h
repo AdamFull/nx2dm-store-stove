@@ -3,6 +3,7 @@
 #include "store_stove/store_stove_platform.h"
 
 #include "store/store_service.h"
+#include "store/store_stat.h"
 
 #include "core/foundation/containers/hash_map.h"
 #include "core/foundation/core/foundation.h"
@@ -55,6 +56,7 @@ public:
   [[nodiscard]] const Write &front() const { return m_writes.front(); }
   void pop();
   [[nodiscard]] usize size() const noexcept { return m_writes.size(); }
+  [[nodiscard]] bool waiting(nx::string_view id) const noexcept;
   [[nodiscard]] bool empty() const noexcept { return m_writes.empty(); }
 
 private:
@@ -151,8 +153,18 @@ public:
   [[nodiscard]] nx::vector<nx::string> achievement_ids() const override {
     return m_achievement_ids;
   }
+  /// Sets a stat to @p value, a whole number in i32's range. STOVE applies
+  /// what it is sent by the stat's own operation, so a stat set_sum_stats
+  /// names is sent its rise from the value last read or set; another its
+  /// value.
   bool set_stat(nx::string_view id, f64 value) override;
   [[nodiscard]] f64 stat(nx::string_view id) const override;
+
+  /// The stats the partner console defines as DELTA_SUM, which the SDK does
+  /// not report per stat.
+  void set_sum_stats(nx::vector<nx::string> ids) {
+    m_sum_stats = std::move(ids);
+  }
 
   /// Fires GameSupport_AllAchievement(), refreshing achievement_ids() and
   /// the per-id unlocked cache is_unlocked() reads.
@@ -183,10 +195,13 @@ private:
   on_stat_finished(Stove::PCSDK::CallbackResult result,
                    Stove::PCSDK::GameSupport::StovePCStat stat);
 
+  [[nodiscard]] bool summed(nx::string_view id) const noexcept;
+
   StovePlatform &m_platform;
   nx::vector<nx::string> m_achievement_ids;
   nx::hash_map<nx::string, bool> m_unlocked;
   nx::hash_map<nx::string, f64> m_stats;
+  nx::vector<nx::string> m_sum_stats;
   StatWrites m_stat_writes;
 
   static StoveAchievements *s_instance;

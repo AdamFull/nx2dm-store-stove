@@ -78,6 +78,7 @@ public:
       platform_config.game_id = config->game_id;
       platform_config.application_key = config->application_key;
       platform_config.shop_key = config->shop_key;
+      m_achievements.set_sum_stats(config->sum_stats);
       if (m_platform.initialize(platform_config))
         nx::logi(log_store_stove, "attached, Game ID {}", config->game_id);
       else

@@ -1,5 +1,7 @@
 #include "store_stove/store_stove_config.h"
 
+#include "store/store_stat.h"
+
 #include "core/foundation/diagnostics/log.h"
 #include "core/foundation/serialization/async_documents.h"
 
@@ -51,6 +53,8 @@ std::optional<ServiceConfig> load_project_config(nx::vfs::AsyncIoService &io,
   config.game_id = *game_id;
   config.application_key = *application_key;
   config.shop_key = *shop_key;
+  if (const nx::string *const sums = parsed->find("store_stove", "sum_stats"))
+    config.sum_stats = store::parse_id_list(*sums);
   return config;
 }
 }

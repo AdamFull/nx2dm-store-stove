@@ -3,8 +3,10 @@
 #include "core/foundation/diagnostics/log.h"
 #include "core/foundation/strings/format.h"
 
+#include <algorithm>
 #include <cwchar>
 #include <limits>
+#include <optional>
 #include <utility>
 
 namespace nxm::store_stove {
@@ -185,6 +187,11 @@ bool StatWrites::push(const nx::string_view id, const int32_t value) {
 
 void StatWrites::pop() { m_writes.erase(m_writes.begin()); }
 
+bool StatWrites::waiting(const nx::string_view id) const noexcept {
+  return std::ranges::any_of(
+      m_writes, [id](const Write &write) { return write.id == id; });
+}
+
 StoveAchievements *StoveAchievements::s_instance = nullptr;
 
 StoveAchievements::StoveAchievements(StovePlatform &platform) noexcept
@@ -204,11 +211,27 @@ bool StoveAchievements::is_unlocked(const nx::string_view id) const {
   return it != m_unlocked.end() && it->second;
 }
 
+bool StoveAchievements::summed(const nx::string_view id) const noexcept {
+  return std::ranges::find(m_sum_stats, id) != m_sum_stats.end();
+}
+
 bool StoveAchievements::set_stat(const nx::string_view id, const f64 value) {
   if (!m_platform.game_support_ready())
     return false;
-  if (!m_stat_writes.push(id, static_cast<int32_t>(value)))
+  const bool sum = summed(id);
+  const auto cached = m_stats.find(nx::string(id));
+  const std::optional<i32> amount = store::stat_ingest(
+      sum,
+      cached == m_stats.end() ? std::nullopt : std::optional(cached->second),
+      value);
+  if (!amount.has_value())
     return false;
+  if (sum && *amount == 0)
+    return true;
+  if (!m_stat_writes.push(id, *amount))
+    return false;
+  if (sum)
+    m_stats.insert_or_assign(nx::string(id), value);
   if (m_stat_writes.size() == 1)
     send_stat_write();
   return true;
@@ -264,10 +287,13 @@ void __cdecl StoveAchievements::on_modify_stat_finished(
   if (s_instance == nullptr || s_instance->m_stat_writes.empty())
     return;
   StatWrites &writes = s_instance->m_stat_writes;
-  if (result.GetResult().IsSuccessful())
-    s_instance->m_stats.insert_or_assign(
-        writes.front().id, static_cast<f64>(value.GetCurrentValue()));
+  const nx::string id = writes.front().id;
   writes.pop();
+  if (!result.GetResult().IsSuccessful())
+    s_instance->refresh_stat(id);
+  else if (!writes.waiting(id))
+    s_instance->m_stats.insert_or_assign(
+        id, static_cast<f64>(value.GetCurrentValue()));
   if (!writes.empty())
     s_instance->send_stat_write();
 }
@@ -281,8 +307,12 @@ void __cdecl StoveAchievements::on_stat_finished(
       stat.GetStatFullId();
   if (full_id == nullptr)
     return;
-  s_instance->m_stats.insert_or_assign(utf8_from_wide(full_id->GetStatId()),
-                                       static_cast<f64>(stat.GetCurrentValue()));
+  nx::string id = utf8_from_wide(full_id->GetStatId());
+  // A read sent before a queued write lands would undo the value it set.
+  if (s_instance->m_stat_writes.waiting(id))
+    return;
+  s_instance->m_stats.insert_or_assign(
+      std::move(id), static_cast<f64>(stat.GetCurrentValue()));
 }
 
 }
